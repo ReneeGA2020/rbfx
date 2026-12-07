@@ -85,10 +85,10 @@ public:
 
 private:
     void     CreateSurface();
-    void     CreateVulkanSwapChain();
+    void     CreateVulkanSwapChain(bool UseRequestedExtent = false);
     void     InitBuffersAndViews();
     VkResult AcquireNextImage(DeviceContextVkImpl* pDeviceCtxVk);
-    void     RecreateVulkanSwapchain(DeviceContextVkImpl* pImmediateCtxVk);
+    void     RecreateVulkanSwapchain(DeviceContextVkImpl* pImmediateCtxVk, bool UseRequestedExtent = false);
     void     WaitForImageAcquiredFences();
     void     ReleaseSwapChainResources(DeviceContextVkImpl* pImmediateCtxVk, bool DestroyVkSwapChain);
 

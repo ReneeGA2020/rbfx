@@ -1208,7 +1208,12 @@ void RenderDevice::UpdateSwapChainSize()
 #if defined(__ANDROID__)
             const auto transform = (surfCapabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
                 ? Diligent::SURFACE_TRANSFORM_IDENTITY : Diligent::SURFACE_TRANSFORM_OPTIMAL;
-            swapChain_->Resize(surfCapabilities.currentExtent.width, surfCapabilities.currentExtent.height, transform);
+            // The SDL surface change reports the new window dimensions. Android
+            // surface capabilities can still describe the previous buffer geometry.
+            if (transform == Diligent::SURFACE_TRANSFORM_IDENTITY)
+                swapChain_->Resize(windowSettings_.size_.x_, windowSettings_.size_.y_, transform);
+            else
+                swapChain_->Resize(surfCapabilities.currentExtent.width, surfCapabilities.currentExtent.height, transform);
 #else
             swapChain_->Resize(surfCapabilities.currentExtent.width, surfCapabilities.currentExtent.height);
 #endif

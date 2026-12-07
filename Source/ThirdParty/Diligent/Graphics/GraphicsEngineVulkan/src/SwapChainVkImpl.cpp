@@ -157,8 +157,11 @@ void SwapChainVkImpl::CreateSurface()
     }
 }
 
-void SwapChainVkImpl::CreateVulkanSwapChain()
+void SwapChainVkImpl::CreateVulkanSwapChain(bool UseRequestedExtent)
 {
+#if !PLATFORM_ANDROID
+    (void)UseRequestedExtent;
+#endif
     auto*       pRenderDeviceVk = m_pRenderDevice.RawPtr<RenderDeviceVkImpl>();
     const auto& PhysicalDevice  = pRenderDeviceVk->GetPhysicalDevice();
     auto        vkDeviceHandle  = PhysicalDevice.GetVkDeviceHandle();
@@ -314,6 +317,14 @@ void SwapChainVkImpl::CreateVulkanSwapChain()
     if (m_DesiredPreTransform == SURFACE_TRANSFORM_OPTIMAL)
     {
         swapchainExtent = m_SurfaceIdentityExtent;
+    }
+    else if (UseRequestedExtent && m_DesiredPreTransform == SURFACE_TRANSFORM_IDENTITY &&
+             m_SwapChainDesc.Width != 0 && m_SwapChainDesc.Height != 0)
+    {
+        // With explicit identity pre-transform, use the window extent requested
+        // by Resize. Android may report the dimensions of the previous buffers.
+        swapchainExtent.width = std::min(std::max(m_SwapChainDesc.Width, surfCapabilities.minImageExtent.width), surfCapabilities.maxImageExtent.width);
+        swapchainExtent.height = std::min(std::max(m_SwapChainDesc.Height, surfCapabilities.minImageExtent.height), surfCapabilities.maxImageExtent.height);
     }
     m_CurrentSurfaceTransform = surfCapabilities.currentTransform;
 #endif
@@ -646,6 +657,15 @@ VkResult SwapChainVkImpl::AcquireNextImage(DeviceContextVkImpl* pDeviceCtxVk)
     VkSemaphore ImageAcquiredSemaphore = m_ImageAcquiredSemaphores[m_SemaphoreIndex]->Get();
 
     auto res = vkAcquireNextImageKHR(LogicalDevice.GetVkDevice(), m_VkSwapChain, UINT64_MAX, ImageAcquiredSemaphore, ImageAcquiredFence, &m_BackBufferIndex);
+#if PLATFORM_ANDROID
+    if (res == VK_SUBOPTIMAL_KHR && m_DesiredPreTransform == SURFACE_TRANSFORM_IDENTITY &&
+        m_CurrentSurfaceTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+    {
+        // The acquired image and synchronization objects are valid. The application
+        // deliberately leaves rotation to the presentation engine.
+        res = VK_SUCCESS;
+    }
+#endif
 
     m_ImageAcquiredFenceSubmitted[m_SemaphoreIndex] = (res == VK_SUCCESS);
     if (res == VK_SUCCESS)
@@ -723,6 +743,18 @@ void SwapChainVkImpl::Present(Uint32 SyncInterval)
             } //
         );
 
+#if PLATFORM_ANDROID
+        if (Result == VK_SUBOPTIMAL_KHR && m_DesiredPreTransform == SURFACE_TRANSFORM_IDENTITY &&
+            m_CurrentSurfaceTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+        {
+            // Android can report SUBOPTIMAL on every present when the application
+            // explicitly uses identity pre-transform on a rotated surface. Recreating
+            // the same swap chain cannot resolve that. Resize still checks orientation,
+            // and OUT_OF_DATE still recreates the swap chain.
+            LOG_INFO_MESSAGE_ONCE("Keeping Android swap chain with explicit identity pre-transform");
+            Result = VK_SUCCESS;
+        }
+#endif
         if (Result == VK_SUBOPTIMAL_KHR || Result == VK_ERROR_OUT_OF_DATE_KHR)
         {
             RecreateVulkanSwapchain(pImmediateCtxVk);
@@ -841,7 +873,7 @@ void SwapChainVkImpl::ReleaseSwapChainResources(DeviceContextVkImpl* pImmediateC
     }
 }
 
-void SwapChainVkImpl::RecreateVulkanSwapchain(DeviceContextVkImpl* pImmediateCtxVk)
+void SwapChainVkImpl::RecreateVulkanSwapchain(DeviceContextVkImpl* pImmediateCtxVk, bool UseRequestedExtent)
 {
     // Do not destroy Vulkan swap chain as we will use it as oldSwapchain parameter.
     ReleaseSwapChainResources(pImmediateCtxVk, /*DestroyVkSwapChain*/ false);
@@ -868,7 +900,7 @@ void SwapChainVkImpl::RecreateVulkanSwapchain(DeviceContextVkImpl* pImmediateCtx
         }
     }
 
-    CreateVulkanSwapChain();
+    CreateVulkanSwapChain(UseRequestedExtent);
     InitBuffersAndViews();
 }
 
@@ -954,7 +986,7 @@ void SwapChainVkImpl::Resize(Uint32 NewWidth, Uint32 NewHeight, SURFACE_TRANSFOR
             {
                 auto* pImmediateCtxVk = pDeviceContext.RawPtr<DeviceContextVkImpl>();
                 // RecreateVulkanSwapchain() unbinds default FB
-                RecreateVulkanSwapchain(pImmediateCtxVk);
+                RecreateVulkanSwapchain(pImmediateCtxVk, true);
 
                 auto res = AcquireNextImage(pImmediateCtxVk);
                 DEV_CHECK_ERR(res == VK_SUCCESS, "Failed to acquire next image for the just resized swap chain");
