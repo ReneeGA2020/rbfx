@@ -661,6 +661,8 @@ void PipelineResourceSignatureVkImpl::CommitDynamicResources(const ShaderResourc
         }
 #endif
 
+        // Keep unused pointers null for Vulkan forwarding implementations.
+        *WriteDescrSetIt = {};
         WriteDescrSetIt->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         WriteDescrSetIt->pNext = nullptr;
         VERIFY(SetResources.GetVkDescriptorSet() == VK_NULL_HANDLE, "Dynamic descriptor set must not be assigned to the resource cache");
