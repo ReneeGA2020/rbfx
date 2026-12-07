@@ -27,6 +27,7 @@ URHO3D_EVENT(E_MOUSEBUTTONUP, MouseButtonUp)
     URHO3D_PARAM(P_BUTTON, Button);                // int
     URHO3D_PARAM(P_BUTTONS, Buttons);              // int
     URHO3D_PARAM(P_QUALIFIERS, Qualifiers);        // int
+    URHO3D_PARAM(P_CANCELLED, Cancelled);          // bool
 }
 
 /// Mouse moved.
@@ -138,6 +139,7 @@ URHO3D_EVENT(E_TOUCHEND, TouchEnd)
     URHO3D_PARAM(P_TOUCHID, TouchID);              // int
     URHO3D_PARAM(P_X, X);                          // int
     URHO3D_PARAM(P_Y, Y);                          // int
+    URHO3D_PARAM(P_CANCELLED, Cancelled);          // bool
 }
 
 /// Finger moved on the screen.

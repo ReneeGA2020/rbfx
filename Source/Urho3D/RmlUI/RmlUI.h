@@ -12,6 +12,7 @@
 
 #include <EASTL/vector.h>
 #include <EASTL/string.h>
+#include <EASTL/unordered_set.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Context.h>
@@ -45,6 +46,19 @@ struct RmlDocumentReloadedArgs
     Rml::ElementDocument* unloadedDocument_;
     /// Pointer to a document that was loaded in place of unloaded one.
     Rml::ElementDocument* loadedDocument_;
+};
+
+enum class RmlPointerPhase { Down, Move, Up, Cancel };
+
+/// Pointer IDs are unique per active input: zero is the mouse, touch IDs start at one.
+struct RmlPointerEvent
+{
+    RmlPointerPhase phase_{};
+    int id_{};
+    IntVector2 position_;
+    Rml::Element* target_{};
+    bool routed_{};
+    bool handled_{};
 };
 
 /// %UI subsystem. Manages the graphical user interface.
@@ -101,6 +115,8 @@ public:
 public:
     /// Emitted when mouse input is detected. Should be used for translating mouse coordinates when UI is rendered on 3D objects. Takes 2D screen coordinates as input, they may be modified by subscribers.
     Signal<void(IntVector2&)> OnMouseMoveEvent;
+    /// Receive independent pointer events before legacy mouse input processing.
+    Signal<void(RmlPointerEvent&)> OnPointerEvent;
     /// Emitted when a window document owned by this subsystem is closed.
     Signal<void(Rml::ElementDocument*)> OnDocumentClosedEvent;
     /// Emitted when underlying UI canvas is resized.
@@ -134,6 +150,8 @@ private:
     void HandleTouchEnd(StringHash eventType, VariantMap& eventData);
     /// Handle touch move event.
     void HandleTouchMove(StringHash eventType, VariantMap& eventData);
+    void HandleInputFocus(StringHash eventType, VariantMap& eventData);
+    bool DispatchPointer(RmlPointerPhase phase, int id, const IntVector2& position);
     /// Handle press event.
     void HandleKeyDown(StringHash eventType, VariantMap& eventData);
     /// Handle release event.
@@ -161,6 +179,7 @@ private:
     bool debuggerInitialized_ = false;
     /// Whether current subsystem is rendering or not.
     bool isRendering_ = true;
+    ea::unordered_set<int> routedPointers_;
     /// Other instances of RmlUI.
     ea::vector<WeakPtr<RmlUI>> siblingSubsystems_;
 

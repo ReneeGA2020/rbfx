@@ -59,7 +59,7 @@ void InsertVariablePlaceholders(ea::string& content, void* dataModelId)
 
 static MouseButton MakeTouchIDMask(int id)
 {
-    return static_cast<MouseButton>(1u << static_cast<MouseButtonFlags::Integer>(id)); // NOLINT(misc-misplaced-widening-cast)
+    return id >= 0 && id < 32 ? static_cast<MouseButton>(1u << id) : MOUSEB_NONE;
 }
 
 static int MouseButtonUrho3DToRml(MouseButton button);
@@ -423,6 +423,7 @@ RmlUI::RmlUI(Context* context, const char* name)
     SubscribeToEvent(input, E_TOUCHBEGIN, &RmlUI::HandleTouchBegin);
     SubscribeToEvent(input, E_TOUCHEND, &RmlUI::HandleTouchEnd);
     SubscribeToEvent(input, E_TOUCHMOVE, &RmlUI::HandleTouchMove);
+    SubscribeToEvent(input, E_INPUTFOCUS, &RmlUI::HandleInputFocus);
     SubscribeToEvent(input, E_KEYDOWN, &RmlUI::HandleKeyDown);
     SubscribeToEvent(input, E_KEYUP, &RmlUI::HandleKeyUp);
     SubscribeToEvent(E_TEXTINPUT, &RmlUI::HandleTextInput);
@@ -534,6 +535,13 @@ void RmlUI::HandleMouseButtonDown(StringHash, VariantMap& eventData)
     using namespace MouseButtonDown;
     int button = MouseButtonUrho3DToRml(static_cast<MouseButton>(eventData[P_BUTTON].GetInt()));
     int modifiers = ModifiersUrho3DToRml(static_cast<QualifierFlags>(eventData[P_QUALIFIERS].GetInt()));
+    if (button == 0 && OnPointerEvent.HasSubscriptions())
+    {
+        auto position = GetSubsystem<Input>()->GetMousePosition();
+        OnMouseMoveEvent(this, position);
+        if (DispatchPointer(RmlPointerPhase::Down, 0, position))
+            return;
+    }
 
     // Manage focus between multiple RmlUI contexts. If no element or root element is hovered - unfocus focused input element.
     if (!IsHovered() && IsInputCapturedInternal())
@@ -557,6 +565,14 @@ void RmlUI::HandleMouseButtonUp(StringHash, VariantMap& eventData)
     using namespace MouseButtonUp;
     int button = MouseButtonUrho3DToRml(static_cast<MouseButton>(eventData[P_BUTTON].GetInt()));
     int modifiers = ModifiersUrho3DToRml(static_cast<QualifierFlags>(eventData[P_QUALIFIERS].GetInt()));
+    if (button == 0 && (OnPointerEvent.HasSubscriptions() || routedPointers_.contains(0)))
+    {
+        auto position = GetSubsystem<Input>()->GetMousePosition();
+        OnMouseMoveEvent(this, position);
+        const auto phase = eventData[P_CANCELLED].GetBool() ? RmlPointerPhase::Cancel : RmlPointerPhase::Up;
+        if (DispatchPointer(phase, 0, position))
+            return;
+    }
     rmlContext_->ProcessMouseButtonUp(button, modifiers);
 }
 
@@ -566,6 +582,7 @@ void RmlUI::HandleMouseMove(StringHash, VariantMap& eventData)
     int modifiers = ModifiersUrho3DToRml(static_cast<QualifierFlags>(eventData[P_QUALIFIERS].GetInt()));
     IntVector2 pos(eventData[P_X].GetInt(), eventData[P_Y].GetInt());
     OnMouseMoveEvent(this, pos);
+    DispatchPointer(RmlPointerPhase::Move, 0, pos);
     if (pos.x_ >= 0 && pos.y_ >= 0)
         rmlContext_->ProcessMouseMove(pos.x_, pos.y_, modifiers);
 }
@@ -586,11 +603,14 @@ void RmlUI::HandleTouchBegin(StringHash, VariantMap& eventData)
     auto* input = GetSubsystem<Input>();
     if (input->IsMouseGrabbed())
         return;
-    const MouseButton touchId = MakeTouchIDMask(eventData[P_TOUCHID].GetInt());
+    const int id = eventData[P_TOUCHID].GetInt();
+    const MouseButton touchId = MakeTouchIDMask(id);
     int modifiers = ModifiersUrho3DToRml(input->GetQualifiers());
     int button = MouseButtonUrho3DToRml(touchId);
     IntVector2 pos(eventData[P_X].GetInt(), eventData[P_Y].GetInt());
     OnMouseMoveEvent(this, pos);
+    if (DispatchPointer(RmlPointerPhase::Down, id + 1, pos))
+        return;
     if (pos.x_ >= 0 && pos.y_ >= 0)
         rmlContext_->ProcessMouseMove(pos.x_, pos.y_, modifiers);
     rmlContext_->ProcessMouseButtonDown(button, modifiers);
@@ -600,10 +620,17 @@ void RmlUI::HandleTouchEnd(StringHash, VariantMap& eventData)
 {
     using namespace TouchEnd;
     auto* input = GetSubsystem<Input>();
-    const MouseButton touchId = MakeTouchIDMask(eventData[P_TOUCHID].GetInt());
+    const int id = eventData[P_TOUCHID].GetInt();
+    const MouseButton touchId = MakeTouchIDMask(id);
     int modifiers = ModifiersUrho3DToRml(input->GetQualifiers());
     int button = MouseButtonUrho3DToRml(touchId);
-    rmlContext_->ProcessMouseMove(eventData[P_X].GetInt(), eventData[P_Y].GetInt(), modifiers);
+    IntVector2 pos(eventData[P_X].GetInt(), eventData[P_Y].GetInt());
+    OnMouseMoveEvent(this, pos);
+    const auto phase = eventData[P_CANCELLED].GetBool() ? RmlPointerPhase::Cancel : RmlPointerPhase::Up;
+    if (DispatchPointer(phase, id + 1, pos))
+        return;
+    if (pos.x_ >= 0 && pos.y_ >= 0)
+        rmlContext_->ProcessMouseMove(pos.x_, pos.y_, modifiers);
     rmlContext_->ProcessMouseButtonUp(button, modifiers);
 }
 
@@ -611,12 +638,43 @@ void RmlUI::HandleTouchMove(StringHash, VariantMap& eventData)
 {
     using namespace TouchMove;
     auto* input = GetSubsystem<Input>();
-    // const MouseButton touchId = MakeTouchIDMask(eventData[P_TOUCHID].GetInt());
     int modifiers = ModifiersUrho3DToRml(input->GetQualifiers());
     IntVector2 pos(eventData[P_X].GetInt(), eventData[P_Y].GetInt());
     OnMouseMoveEvent(this, pos);
+    if (DispatchPointer(RmlPointerPhase::Move, eventData[P_TOUCHID].GetInt() + 1, pos))
+        return;
     if (pos.x_ >= 0 && pos.y_ >= 0)
         rmlContext_->ProcessMouseMove(pos.x_, pos.y_, modifiers);
+}
+
+bool RmlUI::DispatchPointer(RmlPointerPhase phase, int id, const IntVector2& position)
+{
+    const bool routed = routedPointers_.contains(id);
+    if (!routed && !OnPointerEvent.HasSubscriptions())
+        return false;
+
+    RmlPointerEvent args;
+    args.phase_ = phase;
+    args.id_ = id;
+    args.position_ = position;
+    args.target_ = position.x_ >= 0 && position.y_ >= 0
+        ? rmlContext_->GetElementAtPoint(Rml::Vector2f(position.x_, position.y_)) : nullptr;
+    args.routed_ = routed;
+    OnPointerEvent(this, args);
+    if (phase == RmlPointerPhase::Down && args.handled_)
+        routedPointers_.insert(id);
+    else if (phase == RmlPointerPhase::Up || phase == RmlPointerPhase::Cancel)
+        routedPointers_.erase(id);
+    return routed || args.handled_;
+}
+
+void RmlUI::HandleInputFocus(StringHash, VariantMap& eventData)
+{
+    using namespace InputFocus;
+    if (eventData[P_FOCUS].GetBool() && !eventData[P_MINIMIZED].GetBool())
+        return;
+    while (!routedPointers_.empty())
+        DispatchPointer(RmlPointerPhase::Cancel, *routedPointers_.begin(), IntVector2(-1, -1));
 }
 
 void RmlUI::HandleKeyDown(StringHash, VariantMap& eventData)
@@ -832,11 +890,11 @@ bool RmlUI::IsHovered() const
 
 bool RmlUI::IsInputCaptured() const
 {
-    if (IsInputCapturedInternal())
+    if (!routedPointers_.empty() || IsInputCapturedInternal())
         return true;
     for (RmlUI* other : siblingSubsystems_)
     {
-        if (other->IsInputCapturedInternal())
+        if (other && (!other->routedPointers_.empty() || other->IsInputCapturedInternal()))
             return true;
     }
     return false;

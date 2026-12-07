@@ -1705,9 +1705,9 @@ void Input::ResetState()
     ResetTouches();
 
     // Use SetMouseButton() to reset the state so that mouse events will be sent properly
-    SetMouseButton(MOUSEB_LEFT, false, 0);
-    SetMouseButton(MOUSEB_RIGHT, false, 0);
-    SetMouseButton(MOUSEB_MIDDLE, false, 0);
+    SetMouseButton(MOUSEB_LEFT, false, 0, true);
+    SetMouseButton(MOUSEB_RIGHT, false, 0, true);
+    SetMouseButton(MOUSEB_MIDDLE, false, 0, true);
 
     mouseMove_ = IntVector2::ZERO;
     mouseMoveWheel_ = 0;
@@ -1727,6 +1727,7 @@ void Input::ResetTouches()
         eventData[P_TOUCHID] = state.touchID_;
         eventData[P_X] = state.position_.x_;
         eventData[P_Y] = state.position_.y_;
+        eventData[P_CANCELLED] = true;
         SendEvent(E_TOUCHEND, eventData);
     }
 
@@ -1804,7 +1805,7 @@ void Input::SendInputFocusEvent()
     SendEvent(E_INPUTFOCUS, eventData);
 }
 
-void Input::SetMouseButton(MouseButton button, bool newState, int clicks)
+void Input::SetMouseButton(MouseButton button, bool newState, int clicks, bool cancelled)
 {
     if (newState)
     {
@@ -1817,7 +1818,7 @@ void Input::SetMouseButton(MouseButton button, bool newState, int clicks)
     }
     else
     {
-        if (mousePressTimer_.GetMSec(false) < 250 && mousePressPosition_ == GetMousePosition())
+        if (!cancelled && mousePressTimer_.GetMSec(false) < 250 && mousePressPosition_ == GetMousePosition())
             mouseButtonClick_ |= button;
 
         if (!(mouseButtonDown_ & button))
@@ -1833,6 +1834,8 @@ void Input::SetMouseButton(MouseButton button, bool newState, int clicks)
     eventData[P_BUTTONS] = (unsigned)mouseButtonDown_;
     eventData[P_QUALIFIERS] = (unsigned)GetQualifiers();
     eventData[P_CLICKS] = clicks;
+    if (!newState)
+        eventData[MouseButtonUp::P_CANCELLED] = cancelled;
     SendEvent(newState ? E_MOUSEBUTTONDOWN : E_MOUSEBUTTONUP, eventData);
 }
 
@@ -2207,6 +2210,7 @@ void Input::HandleSDLEvent(void* sdlEvent)
             eventData[P_TOUCHID] = touchID;
             eventData[P_X] = state.position_.x_;
             eventData[P_Y] = state.position_.y_;
+            eventData[P_CANCELLED] = false;
             SendEvent(E_TOUCHEND, eventData);
 
             // Add touch index back to list of available touch Ids
