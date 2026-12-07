@@ -117,6 +117,19 @@ if (APPLE AND NOT IOS)
 endif ()
 
 add_library(Urho3D ${SOURCE_FILES} ${HEADER_FILES} $<$<CXX_COMPILER_ID:MSVC>:${rbfx_SOURCE_DIR}/script/rbfx.natvis>)
+set(RBFX_LUNASVG_SOURCE_DIR "" CACHE PATH "Optional LunaSVG source directory")
+if (RBFX_LUNASVG_SOURCE_DIR)
+    # Keep the vector decoder within the engine library.
+    function(rbfx_add_lunasvg)
+        set(BUILD_SHARED_LIBS OFF)
+        set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+        set(LUNASVG_BUILD_EXAMPLES OFF CACHE BOOL "Build LunaSVG examples" FORCE)
+        add_subdirectory("${RBFX_LUNASVG_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/lunasvg" EXCLUDE_FROM_ALL)
+    endfunction()
+    rbfx_add_lunasvg()
+    target_link_libraries(Urho3D PRIVATE lunasvg::lunasvg)
+    set_property(SOURCE Resource/Image.cpp APPEND PROPERTY COMPILE_DEFINITIONS RBFX_LUNASVG=1)
+endif()
 set_target_properties(Urho3D PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(Urho3D PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/..>        # For parent projects to find auto-generated engine headers

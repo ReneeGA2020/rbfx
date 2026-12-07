@@ -21,6 +21,10 @@
 #include <EASTL/utility.h>
 
 #include <SDL_surface.h>
+#ifdef RBFX_LUNASVG
+    #include <lunasvg.h>
+    #include <cmath>
+#endif
 #ifdef URHO3D_WEBP
     #include <webp/decode.h>
     #include <webp/encode.h>
@@ -179,6 +183,50 @@ void Image::RegisterObject(Context* context)
 
 bool Image::BeginLoad(Deserializer& source)
 {
+#ifdef RBFX_LUNASVG
+    if (GetExtension(source.GetName()) == ".svg")
+    {
+        constexpr unsigned maxSvgBytes = 16 * 1024 * 1024;
+        constexpr float maxDimension = 4096.0f;
+        const unsigned size = source.GetSize() - source.GetPosition();
+        if (size == 0 || size > maxSvgBytes)
+        {
+            URHO3D_LOGERROR("SVG image has an invalid file size");
+            return false;
+        }
+        ea::vector<char> bytes(size);
+        if (source.Read(bytes.data(), size) != size)
+            return false;
+
+        const auto document = lunasvg::Document::loadFromData(bytes.data(), bytes.size());
+        if (!document)
+        {
+            URHO3D_LOGERROR("Cannot parse SVG image");
+            return false;
+        }
+        const float width = document->width();
+        const float height = document->height();
+        if (!(width > 0 && width <= maxDimension && height > 0 && height <= maxDimension))
+        {
+            URHO3D_LOGERROR("SVG intrinsic dimensions are invalid or exceed 4096 pixels");
+            return false;
+        }
+        auto bitmap = document->renderToBitmap(static_cast<int>(std::ceil(width)), static_cast<int>(std::ceil(height)));
+        if (bitmap.isNull() || !SetSize(bitmap.width(), bitmap.height(), 4))
+            return false;
+
+        bitmap.convertToRGBA();
+        const unsigned rowBytes = bitmap.width() * 4;
+        for (int y = 0; y < bitmap.height(); ++y)
+            memcpy(GetData() + y * rowBytes, bitmap.data() + y * bitmap.stride(), rowBytes);
+        cubemap_ = false;
+        array_ = false;
+        sRGB_ = false;
+        nextSibling_.Reset();
+        nextLevel_.Reset();
+        return true;
+    }
+#endif
     // Check for DDS, KTX or PVR compressed format
     ea::string fileID = source.ReadFileID();
 
