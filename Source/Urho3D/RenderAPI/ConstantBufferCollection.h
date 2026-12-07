@@ -8,6 +8,7 @@
 
 #include <EASTL/span.h>
 #include <EASTL/vector.h>
+#include <cassert>
 
 namespace Urho3D
 {

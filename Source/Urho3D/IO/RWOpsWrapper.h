@@ -8,6 +8,7 @@
 #include "Urho3D/IO/File.h"
 
 #include <SDL_rwops.h>
+#include <cassert>
 
 namespace Urho3D
 {
