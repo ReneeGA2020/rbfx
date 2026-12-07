@@ -997,6 +997,11 @@ void RenderDevice::InitializeDevice()
 
         factoryVulkan_->CreateDeviceAndContextsVk(createInfo, &renderDevice_, &deviceContext_);
 
+#if defined(__ANDROID__)
+        // The engine renders in logical window orientation. Let the presentation
+        // engine apply the surface rotation when identity is supported.
+        swapChainDesc.PreTransform = Diligent::SURFACE_TRANSFORM_IDENTITY;
+#endif
         Diligent::RefCntAutoPtr<Diligent::ISwapChain> nativeSwapChain;
         factoryVulkan_->CreateSwapChainVk(renderDevice_, deviceContext_, swapChainDesc, nativeWindow, &nativeSwapChain);
         InitializeMultiSampleSwapChain(nativeSwapChain);
@@ -1200,7 +1205,13 @@ void RenderDevice::UpdateSwapChainSize()
         const VkResult err = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &surfCapabilities);
         if (err == VK_SUCCESS && surfCapabilities.currentExtent.width != 0xFFFFFFFF)
         {
+#if defined(__ANDROID__)
+            const auto transform = (surfCapabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+                ? Diligent::SURFACE_TRANSFORM_IDENTITY : Diligent::SURFACE_TRANSFORM_OPTIMAL;
+            swapChain_->Resize(surfCapabilities.currentExtent.width, surfCapabilities.currentExtent.height, transform);
+#else
             swapChain_->Resize(surfCapabilities.currentExtent.width, surfCapabilities.currentExtent.height);
+#endif
         }
         else
         {
